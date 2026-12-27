@@ -1,0 +1,12 @@
+{
+  "name": "segmentlab",
+  "version": "1.0.0",
+  "description": "Zero-cost static customer segmentation: RFM scoring and k-means clustering implemented from scratch, entirely in the browser.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test"
+  }
+}
