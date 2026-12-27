@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SegmentLab — RFM + k-means customer segmentation in your browser</title>
+  <meta name="description" content="Segment customers with RFM scoring and k-means clustering implemented from scratch in vanilla JavaScript. Upload a transactions CSV or explore the bundled sample — everything runs client-side, no server, no API keys.">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to segmentation</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="30" height="30"><rect width="32" height="32" rx="7" fill="#121a2a"/><circle cx="10" cy="10" r="3.4" fill="#38d9a9"/><circle cx="15" cy="14" r="2.6" fill="#5b9dff"/><circle cx="23" cy="9" r="2.4" fill="#fbbf24"/><circle cx="11" cy="23" r="2.8" fill="#fb7185"/><circle cx="22" cy="22" r="3.6" fill="#a78bfa"/></svg>
+        </span>
+        <div>
+          <p class="brand-name">SegmentLab</p>
+          <p class="brand-sub">Customer segmentation · RFM + k-means</p>
+        </div>
+      </div>
+      <nav aria-label="Project links">
+        <a href="https://github.com/KushRJ/segmentlab">GitHub</a>
+        <a href="https://kushrj.github.io">Portfolio</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="hero" aria-labelledby="page-title">
+      <h1 id="page-title">Know which customers <span class="grad">actually matter.</span></h1>
+      <p class="lede">
+        SegmentLab turns a raw transactions CSV into RFM scores, k-means customer segments
+        (Champions, Loyal, At Risk, Hibernating…), churn-risk flags and ready-to-send campaign
+        lists. The clustering is classical ML implemented from scratch in vanilla JavaScript —
+        seeded k-means++ and all — running entirely in this tab.
+      </p>
+      <p class="badges">
+        <span class="badge badge-accent">Classical ML from scratch — no LLM, no API keys</span>
+        <span class="badge">Your data never leaves this tab</span>
+        <span class="badge">No build step · vanilla JS</span>
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="data-heading">
+      <div class="panel-head">
+        <h2 id="data-heading">1 · Transactions</h2>
+        <p id="dataset-status" class="muted" role="status">Loading the bundled sample dataset…</p>
+      </div>
+
+      <div class="data-grid">
+        <div>
+          <label for="csv-file">Upload a transactions CSV</label>
+          <input type="file" id="csv-file" accept=".csv,text/csv">
+          <p class="hint">Columns: <code>customer_id,date,amount</code> (optional <code>orders</code>).
+            Aliases like <code>order_date</code>/<code>revenue</code> are accepted. Parsed locally — nothing is uploaded anywhere.</p>
+          <button type="button" id="load-sample" class="btn btn-ghost">Reload bundled sample data</button>
+        </div>
+        <div>
+          <label for="csv-paste">…or paste CSV text</label>
+          <textarea id="csv-paste" rows="6" spellcheck="false"
+            placeholder="customer_id,date,amount&#10;CUST-001,2026-12-01,129.99&#10;CUST-001,2026-12-14,84.50&#10;CUST-002,2026-11-20,210.00"></textarea>
+          <button type="button" id="parse-paste" class="btn">Segment pasted CSV</button>
+        </div>
+      </div>
+
+      <p id="error-box" class="error" role="alert" hidden></p>
+      <p id="warning-box" class="warning" role="status" hidden></p>
+
+      <form class="controls" id="controls" aria-label="Clustering settings">
+        <div class="control">
+          <label for="k-select">Segments (k)</label>
+          <select id="k-select">
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5" selected>5</option>
+            <option value="6">6</option>
+          </select>
+        </div>
+        <div class="control">
+          <label for="seed-input">Random seed</label>
+          <input type="number" id="seed-input" value="42" min="0" max="999999" step="1">
+        </div>
+        <div class="control">
+          <label for="scatter-x">Scatter x-axis</label>
+          <select id="scatter-x">
+            <option value="frequency" selected>Frequency vs monetary</option>
+            <option value="recencyDays">Recency vs monetary</option>
+          </select>
+        </div>
+        <div class="control control-btn">
+          <button type="button" id="rerun" class="btn">Re-run clustering</button>
+        </div>
+      </form>
+      <p id="run-summary" class="muted" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="kpi-heading">
+      <h2 id="kpi-heading" class="section-title">2 · Key figures</h2>
+      <div id="kpi-cards" class="kpi-grid" aria-live="polite"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="segment-heading">
+      <div class="panel-head">
+        <h2 id="segment-heading">3 · Segments</h2>
+        <p class="muted">Names are rule-based, derived from each cluster centroid — not the cluster index.</p>
+      </div>
+      <div id="segment-cards" class="segment-grid" aria-live="polite"></div>
+      <div class="chart-block">
+        <canvas id="bars-chart" height="320" role="img"
+          aria-label="Bar chart comparing each segment's share of customers with its share of revenue. The same numbers are in the segment table below."></canvas>
+      </div>
+      <div class="table-scroll">
+        <table id="segment-table">
+          <caption class="sr-only">Segment profiles: size, average recency, frequency, spend, revenue share and churn-risk flags</caption>
+          <thead><tr>
+            <th scope="col">Segment</th><th scope="col">Customers</th><th scope="col">Share</th>
+            <th scope="col">Avg recency</th><th scope="col">Avg orders</th><th scope="col">Avg spend</th>
+            <th scope="col">Revenue</th><th scope="col">Revenue share</th><th scope="col">Churn-risk</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="scatter-heading">
+      <div class="panel-head">
+        <h2 id="scatter-heading">4 · Customer map</h2>
+        <p class="muted">One dot per customer, coloured by segment. White-ringed dots are churn-risk flags.</p>
+      </div>
+      <ul id="scatter-legend" class="legend" aria-label="Segment colours"></ul>
+      <div class="chart-block">
+        <canvas id="scatter-chart" height="360" role="img"
+          aria-label="Scatter plot of customers coloured by segment. Use the customer table below for the underlying values."></canvas>
+      </div>
+      <p id="scatter-summary" class="muted"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="insights-heading">
+      <h2 id="insights-heading">5 · Insights</h2>
+      <p class="muted">Template-generated from the computed statistics — deterministic sentences, no LLM.</p>
+      <ul id="insights-list" class="insights" aria-live="polite"></ul>
+    </section>
+
+    <section class="panel" aria-labelledby="customers-heading">
+      <div class="panel-head">
+        <h2 id="customers-heading">6 · Customers &amp; campaign lists</h2>
+        <div class="control">
+          <label for="segment-filter">Filter by segment</label>
+          <select id="segment-filter"><option value="">All segments</option></select>
+        </div>
+      </div>
+      <p id="table-summary" class="muted" aria-live="polite"></p>
+      <div class="table-scroll table-tall">
+        <table id="customer-table">
+          <caption class="sr-only">Per-customer RFM scores, segment and churn-risk flag</caption>
+          <thead><tr>
+            <th scope="col">Customer</th><th scope="col">Segment</th><th scope="col">Classic RFM</th>
+            <th scope="col">Recency (days)</th><th scope="col">Orders</th><th scope="col">Spend</th>
+            <th scope="col">RFM score</th><th scope="col">Last purchase</th><th scope="col">Churn-risk</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="empty-state" class="empty" hidden>No customers match this filter.</p>
+      <div class="export-row">
+        <button type="button" id="export-campaign" class="btn">Download campaign CSV (filtered segment)</button>
+        <button type="button" id="export-all" class="btn btn-ghost">Download all customers CSV</button>
+        <button type="button" id="export-report" class="btn btn-ghost">Download Markdown report</button>
+        <button type="button" id="copy-summary" class="btn btn-ghost">Copy summary</button>
+      </div>
+      <p id="export-status" class="muted" role="status"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="method-heading">
+      <h2 id="method-heading">How it works — honestly</h2>
+      <ul class="method">
+        <li><strong>RFM:</strong> recency = days since last purchase (vs the latest date in your data),
+          frequency = total orders, monetary = total spend. Each is quintile-scored 1–5 with a
+          rank-percentile method, so tied customers always share a score.</li>
+        <li><strong>K-means from scratch:</strong> square-root transform (frequency/spend are heavily
+          skewed) → z-score standardisation → seeded k-means++ initialisation → Lloyd's iterations
+          until assignments stop changing. Same data + same seed = same segments, every time.
+          Iterations, convergence and inertia are shown above so you can judge the fit.</li>
+        <li><strong>Segment names</strong> are rules over cluster centroids (recent + frequent + high
+          spend = Champions; stale but historically valuable = At Risk; …), documented in the README.</li>
+        <li><strong>Churn-risk</strong> is a heuristic flag — stalest recency quintiles who used to be
+          frequent or high-spend — <em>not</em> a trained churn model and not a probability.</li>
+        <li><strong>Privacy:</strong> all parsing and clustering happens client-side. No server, no
+          analytics, no API keys; your CSV never leaves this tab. The bundled sample is fictional
+          and generated deterministically in code.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer wrap">
+    <p>SegmentLab — a zero-cost static portfolio app by
+      <a href="https://kushrj.github.io">Kush Jain</a>. Classical ML from scratch in vanilla JS; MIT licensed.</p>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
